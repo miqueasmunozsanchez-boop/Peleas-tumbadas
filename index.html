@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>CT Fighting Championship</title>
+    <style>
+        :root { --gold: #f1c40f; --red: #e74c3c; --blue: #3498db; }
+        body { margin: 0; background: #000; color: white; font-family: 'Oswald', sans-serif; overflow: hidden; }
+        
+        #game-container { 
+            position: relative; width: 800px; height: 450px; 
+            margin: 20px auto; border: 5px solid #333; 
+            box-shadow: 0 0 50px rgba(231, 76, 60, 0.3);
+        }
+
+        /* Pantalla de Inicio */
+        .overlay { 
+            position: absolute; inset: 0; display: flex; flex-direction: column; 
+            justify-content: center; align-items: center; z-index: 20;
+            background: linear-gradient(rgba(0,0,0,0.5), rgba(0,0,0,0.9)), 
+                        url('https://www.chicmagazine.com.mx/uploads/media/2023/05/11/peso-pluma-natanael-cano-junior-h.jpg') center/cover;
+        }
+
+        h1 { font-size: 4rem; text-transform: uppercase; margin: 0; color: var(--gold); text-shadow: 3px 3px 0 #000; }
+        .btn { 
+            padding: 15px 40px; font-size: 1.5rem; background: var(--red); 
+            color: white; border: none; cursor: pointer; font-weight: bold;
+            clip-path: polygon(10% 0, 100% 0, 90% 100%, 0% 100%); transition: 0.2s;
+        }
+        .btn:hover { background: var(--gold); color: black; transform: scale(1.05); }
+
+        /* Selección de Personajes */
+        #selection-screen { display: none; background: #111; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+
+        /* HUD */
+        #hud { 
+            position: absolute; top: 20px; width: 100%; display: none; 
+            justify-content: space-around; z-index: 10; font-weight: bold;
+        }
+        .stat-box { width: 300px; }
+        .bar { height: 20px; background: #333; border: 2px solid #fff; overflow: hidden; }
+        .hp-fill { height: 100%; background: #2ecc71; width: 100%; transition: 0.3s; }
+        .en-fill { height: 100%; background: var(--blue); width: 100%; transition: 0.2s; }
+
+        canvas { display: none; background: url('https://i.imgur.com/8N4pYvB.jpeg') bottom/cover; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="start-menu" class="overlay">
+        <h1>CT FIGHTERS</h1>
+        <button class="btn" onclick="openSelection()">INICIAR PELEA</button>
+    </div>
+
+    <div id="selection-screen" class="overlay">
+        <h2>ELIVE TU GALLO</h2>
+        <div class="grid">
+            <button class="btn" onclick="initGame('Peso Pluma', 'pesopluma.png')">PESO PLUMA</button>
+            <button class="btn" onclick="initGame('Natanael Cano', 'natanael.png')">NATANAEL CANO</button>
+            <button class="btn" onclick="initGame('Junior H', 'juniorh.png')">JUNIOR H</button>
+            <button class="btn" onclick="initGame('Victor Mendivil', 'victorm.png')">VICTOR MENDIVIL</button>
+        </div>
+    </div>
+
+    <div id="hud">
+        <div class="stat-box">
+            <div id="p1-name">PLAYER</div>
+            <div class="bar"><div id="p1-hp" class="hp-fill"></div></div>
+            <div class="bar" style="height:10px; margin-top:5px;"><div id="p1-en" class="en-fill"></div></div>
+        </div>
+        <div class="stat-box" style="text-align: right;">
+            <div id="p2-name">RIVAL</div>
+            <div class="bar"><div id="p2-hp" class="hp-fill"></div></div>
+            <div class="bar" style="height:10px; margin-top:5px;"><div id="p2-en" class="en-fill"></div></div>
+        </div>
+    </div>
+
+    <canvas id="stage" width="800" height="450"></canvas>
+</div>
+
+<audio id="bg-music" loop></audio>
+
+<script>
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const music = document.getElementById('bg-music');
+
+const songs = ["El azul.mp3", "AMG.mp3", "El Drip.mp3", "Hollywood.mp3"];
+const rivals = [
+    {n: 'Peso Pluma', s: 'pesopluma.png'},
+    {n: 'Natanael Cano', s: 'natanael.png'},
+    {n: 'Junior H', s: 'juniorh.png'},
+    {n: 'Victor Mendivil', s: 'victorm.png'}
+];
+
+class Fighter {
+    constructor(name, x, imgPath, isPlayer) {
+        this.name = name;
+        this.x = x;
+        this.y = 200;
+        this.w = 120; // Tamaño aumentado para sprites
+        this.h = 180;
+        this.hp = 100;
+        this.energy = 100;
+        this.isPlayer = isPlayer;
+        this.img = new Image();
+        this.img.src = imgPath;
+        this.velY = 0;
+        this.isBlocking = false;
+    }
+
+    draw() {
+        if (this.isBlocking) ctx.globalAlpha = 0.5;
+        // Dibujamos la imagen del artista en lugar de un cuadro
+        ctx.drawImage(this.img, this.x, this.y, this.w, this.h);
+        ctx.globalAlpha = 1.0;
+    }
+
+    update() {
+        this.y += this.velY;
+        if (this.y < 200) this.velY += 1; else { this.y = 200; this.velY = 0; }
+        if (this.energy < 100) this.energy += 0.3;
+    }
+
+    attack(damage, cost) {
+        if (this.energy < cost) return;
+        this.energy -= cost;
+        let target = this.isPlayer ? enemy : player;
+        let dist = Math.abs(this.x - target.x);
+        if (dist < 100 && !target.isBlocking) target.hp -= damage;
+    }
+}
+
+let player, enemy, active = false;
+
+function openSelection() {
+    document.getElementById('start-menu').style.display = 'none';
+    document.getElementById('selection-screen').style.display = 'flex';
+}
+
+function initGame(pName, pImg) {
+    document.getElementById('selection-screen').style.display = 'none';
+    canvas.style.display = 'block';
+    document.getElementById('hud').style.display = 'flex';
+
+    // Música aleatoria
+    music.src = songs[Math.floor(Math.random() * songs.length)];
+    music.play().catch(e => console.log("Música lista para sonar al interactuar"));
+
+    player = new Fighter(pName, 100, pImg, true);
+    let r = rivals[Math.floor(Math.random() * rivals.length)];
+    enemy = new Fighter(r.n, 600, r.s, false);
+
+    document.getElementById('p1-name').innerText = player.name;
+    document.getElementById('p2-name').innerText = enemy.name;
+    
+    active = true;
+    run();
+}
+
+const keys = {};
+window.onkeydown = (e) => keys[e.key.toLowerCase()] = true;
+window.onkeyup = (e) => keys[e.key.toLowerCase()] = false;
+
+function run() {
+    if (!active) return;
+    ctx.clearRect(0,0,800,450);
+
+    // Controles Player
+    player.isBlocking = keys['f'];
+    if (!player.isBlocking) {
+        if (keys['d']) player.x += 5;
+        if (keys['a']) player.x -= 5;
+        if (keys['w'] && player.y === 200) player.velY = -18;
+        if (keys['x']) player.attack(7, 10);  // Golpe
+        if (keys['z']) player.attack(12, 15); // Patada
+        if (keys['c']) player.attack(25, 40); // Especial
+    }
+
+    // IA Enemiga simple
+    let dist = player.x - enemy.x;
+    if (Math.abs(dist) > 80) enemy.x += dist > 0 ? 2 : -2;
+    else if (Math.random() > 0.96) enemy.attack(8, 10);
+
+    player.update(); enemy.update();
+    player.draw(); enemy.draw();
+
+    // UI Bars
+    document.getElementById('p1-hp').style.width = player.hp + "%";
+    document.getElementById('p1-en').style.width = player.energy + "%";
+    document.getElementById('p2-hp').style.width = enemy.hp + "%";
+    document.getElementById('p2-en').style.width = enemy.energy + "%";
+
+    if (player.hp <= 0 || enemy.hp <= 0) {
+        active = false;
+        alert(player.hp > 0 ? "¡GANASTE, VIEJÓN!" : "TE NOQUEARON...");
+        location.reload();
+    }
+    requestAnimationFrame(run);
+}
+</script>
+</body>
+</html>
